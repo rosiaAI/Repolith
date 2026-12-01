@@ -179,3 +179,4 @@ cython_debug/
 node_modules/
 /data/archives/*
 !/data/archives/.gitkeep
+/fixtures/repolith-demo.zip
