@@ -1,0 +1,62 @@
+name: repolith-dev
+
+x-database-env: &database-env
+  POSTGRES_DB: ${POSTGRES_DB:-repolith}
+  POSTGRES_USER: ${POSTGRES_USER:-repolith}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repolith-dev}
+
+x-backend: &backend
+  image: repolith-dev-backend
+  build: ./backend
+  environment: *database-env
+  volumes:
+    - ./backend/src:/app/src
+    - ./backend/migrations:/app/migrations
+
+services:
+  db:
+    image: postgres:18.7-bookworm
+    environment: *database-env
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "repolith.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/migrations:/app/migrations
+      - ./data/archives:/data/archives
+    tmpfs:
+      - /tmp/repolith/imports:size=64m
+
+  web:
+    build:
+      context: ./frontend
+      target: development
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${DEV_WEB_PORT:-5173}:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+
+volumes:
+  postgres:
