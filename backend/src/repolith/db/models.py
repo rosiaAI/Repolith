@@ -1,6 +1,7 @@
 from uuid import UUID, uuid4
 
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -48,6 +49,9 @@ class Chunk(Base):
     __table_args__ = (
         CheckConstraint("start_line >= 1 AND end_line >= start_line", name="ck_chunks_line_range"),
         Index("ix_chunks_file_id_start_line", "file_id", "start_line"),
+        Index("ix_chunks_search_vector", "search_vector", postgresql_using="gin").ddl_if(
+            dialect="postgresql"
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -56,3 +60,6 @@ class Chunk(Base):
     symbol: Mapped[str | None] = mapped_column(Text)
     start_line: Mapped[int]
     end_line: Mapped[int]
+    search_vector: Mapped[str] = mapped_column(
+        Text().with_variant(TSVECTOR(), "postgresql"), server_default=""
+    )

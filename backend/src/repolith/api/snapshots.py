@@ -23,6 +23,7 @@ from repolith.projects.repository_files import (
     get_repository_tree,
 )
 from repolith.projects.zip_validation import ArchiveLimitExceeded, InvalidArchive
+from repolith.search.full_text import SearchResult, search_snapshot
 
 
 logger = logging.getLogger(__name__)
@@ -42,8 +43,8 @@ def _file_response() -> Iterator[None]:
     except LinesOutOfRange as error:
         raise HTTPException(416, str(error)) from error
     except (OSError, SQLAlchemyError, ArchiveLimitExceeded, InvalidArchive) as error:
-        logger.exception("Не удалось прочитать файлы версии репозитория")
-        raise HTTPException(503, "Не удалось прочитать файлы версии репозитория.") from error
+        logger.exception("Не удалось прочитать данные версии репозитория")
+        raise HTTPException(503, "Не удалось прочитать данные версии репозитория.") from error
 
 
 @router.get("/{snapshot_id}/tree", response_model=RepositoryTree)
@@ -81,3 +82,14 @@ def read_file_by_id(
 def read_file_chunks(snapshot_id: UUID, file_id: UUID, database: Database) -> FileAnalysis:
     with _file_response():
         return get_file_analysis(database, snapshot_id, file_id)
+
+
+@router.get("/{snapshot_id}/search")
+def find_fragments(
+    snapshot_id: UUID,
+    q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")],
+    database: Database,
+    limit: Annotated[int, Query(ge=1, le=25)] = 5,
+) -> SearchResult:
+    with _file_response():
+        return search_snapshot(database, snapshot_id, q, limit)

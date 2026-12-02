@@ -106,7 +106,7 @@ def save_source_files(connection: Connection, snapshot_id: UUID, files: list[Arc
 
 
 @contextmanager
-def _snapshot_connection(database: Engine, snapshot_id: UUID) -> Iterator[Connection]:
+def snapshot_connection(database: Engine, snapshot_id: UUID) -> Iterator[Connection]:
     first_file = select(SourceFile.id).where(SourceFile.snapshot_id == snapshot_id).limit(1)
 
     with database.begin() as connection:
@@ -135,7 +135,7 @@ def _snapshot_connection(database: Engine, snapshot_id: UUID) -> Iterator[Connec
 
 
 def get_repository_tree(database: Engine, snapshot_id: UUID) -> RepositoryTree:
-    with _snapshot_connection(database, snapshot_id) as connection:
+    with snapshot_connection(database, snapshot_id) as connection:
         ensure_snapshot_analysis(connection, snapshot_id)
         rows = connection.execute(
             select(
@@ -177,7 +177,7 @@ def get_repository_tree(database: Engine, snapshot_id: UUID) -> RepositoryTree:
 
 
 def get_file_analysis(database: Engine, snapshot_id: UUID, file_id: UUID) -> FileAnalysis:
-    with _snapshot_connection(database, snapshot_id) as connection:
+    with snapshot_connection(database, snapshot_id) as connection:
         ensure_snapshot_analysis(connection, snapshot_id)
         file = connection.execute(
             select(SourceFile.path, SourceFile.skip_reason, SourceFile.parse_status, SourceFile.parse_warning)
@@ -207,7 +207,7 @@ def get_file_excerpt(
     end: int | None,
 ) -> FileExcerpt:
     match = SourceFile.id == file_ref if isinstance(file_ref, UUID) else SourceFile.path == file_ref
-    with _snapshot_connection(database, snapshot_id) as connection:
+    with snapshot_connection(database, snapshot_id) as connection:
         row = connection.execute(
             select(SourceFile.id, SourceFile.path, SourceFile.text)
             .where(SourceFile.snapshot_id == snapshot_id, match)

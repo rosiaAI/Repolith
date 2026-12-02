@@ -1,20 +1,35 @@
 from dataclasses import asdict
+from io import StringIO
 from uuid import UUID
 
-from sqlalchemy import insert, or_, select, update
+from sqlalchemy import bindparam, func, insert, or_, select, update
 from sqlalchemy.engine import Connection
 
 from repolith.analysis.chunking import analyze_python
 from repolith.db.models import Chunk, SourceFile
 
 
+MAX_INDEXED_TEXT_CHARS = 32_768
+
+
 def save_python_analysis(connection: Connection, file_id: UUID, text: str) -> None:
     result = analyze_python(text)
     if result.chunks:
-        connection.execute(
-            insert(Chunk),
-            [{"file_id": file_id, **asdict(chunk)} for chunk in result.chunks],
-        )
+        statement = insert(Chunk)
+        rows = [{"file_id": file_id, **asdict(chunk)} for chunk in result.chunks]
+        if connection.dialect.name == "postgresql":
+            with StringIO(text) as stream:
+                lines = stream.readlines()
+            statement = statement.values(
+                search_vector=func.repolith_search_vector(
+                    bindparam("indexed_symbol"), bindparam("indexed_text")
+                )
+            )
+            for row, chunk in zip(rows, result.chunks, strict=True):
+                row["indexed_symbol"] = chunk.symbol
+                excerpt = "".join(lines[chunk.start_line - 1:chunk.end_line])
+                row["indexed_text"] = excerpt[:MAX_INDEXED_TEXT_CHARS]
+        connection.execute(statement, rows)
     connection.execute(
         update(SourceFile)
         .where(SourceFile.id == file_id)
