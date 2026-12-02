@@ -6,10 +6,10 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, delete, select, update
 from sqlalchemy.orm import Session
 
-from repolith.db.models import Base, Project, Snapshot, SourceFile
+from repolith.db.models import Base, Chunk, Project, Snapshot, SourceFile
 from repolith.db.session import engine
 from repolith.main import app
 from repolith.projects.zip_validation import MAX_ARCHIVE_BYTES, MAX_ENTRIES, MAX_EXPANDED_BYTES
@@ -49,6 +49,7 @@ def assert_no_upload(database, archives: Path, imports: Path) -> None:
         assert session.scalars(select(Project)).first() is None
         assert session.scalars(select(Snapshot)).first() is None
         assert session.scalars(select(SourceFile)).first() is None
+        assert session.scalars(select(Chunk)).first() is None
     assert not list(archives.glob("*"))
     assert not list(imports.glob("*"))
 
@@ -166,7 +167,9 @@ def test_rolls_back_project_if_archive_cannot_be_saved(upload_env, monkeypatch):
         raise OSError("test I/O failure")
 
     monkeypatch.setattr("repolith.projects.import_repository.copyfile", interrupted_copy)
-    response = client.post(URL, content=zip_bytes({"code.py": b""}), headers=ZIP_HEADERS)
+    response = client.post(
+        URL, content=zip_bytes({"code.py": b"def test():\n    return 1\n"}), headers=ZIP_HEADERS
+    )
 
     assert response.status_code == 503
     assert_no_upload(database, archives, imports)
@@ -314,3 +317,55 @@ def test_loads_files_for_an_existing_snapshot_once(upload_env):
     path.unlink()
     assert client.get(f"{base}/tree").json() == first_tree.json()
     assert client.get(f"{base}/files/{file_id}").json()["text"] == "legacy = True"
+
+
+def test_import_persists_chunks_and_warning_without_stopping_other_files(upload_env):
+    client, database, _, _ = upload_env
+    source = b"import time\n\n@track\ndef calculate():\n    return 5\n"
+    snapshot = _upload_files(
+        client,
+        {"good.py": source, "broken.py": b"def broken(:\n    pass\n", "notes.md": b"notes"},
+    )
+    base = f"/api/snapshots/{snapshot}"
+    tree = client.get(f"{base}/tree").json()
+    files = {node["path"]: node for node in tree["tree"]}
+    assert tree["available_count"] == 3
+    assert files["good.py"]["parse_status"] == "parsed"
+    assert files["broken.py"]["parse_status"] == "fallback"
+    assert "строке 1" in files["broken.py"]["parse_warning"]
+    assert files["notes.md"]["parse_status"] is None
+
+    good = f"{base}/files/{files['good.py']['file_id']}"
+    response = client.get(f"{good}/chunks")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["path"] == "good.py"
+    assert result["parse_status"] == "parsed"
+    chunk = next(item for item in result["chunks"] if item["symbol"] == "calculate")
+    assert (chunk["kind"], chunk["start_line"], chunk["end_line"]) == ("function", 3, 5)
+    excerpt = client.get(good, params={"start": chunk["start_line"], "end": chunk["end_line"]})
+    assert excerpt.json()["text"] == "@track\ndef calculate():\n    return 5\n"
+
+    with Session(database) as session:
+        chunks = session.scalars(select(Chunk)).all()
+        assert {item.kind for item in chunks} == {"module", "function", "fallback"}
+
+    other_snapshot = _upload_files(client, {"good.py": b"def other(): pass"})
+    assert client.get(
+        f"/api/snapshots/{other_snapshot}/files/{files['good.py']['file_id']}/chunks"
+    ).status_code == 404
+
+
+def test_analyzes_existing_files_only_once(upload_env):
+    client, database, _, _ = upload_env
+    snapshot = _upload_files(client, {"code.py": b"def f():\n    return 1"})
+    with database.begin() as connection:
+        connection.execute(delete(Chunk))
+        connection.execute(update(SourceFile).values(parse_status=None, parse_warning=None))
+
+    base = f"/api/snapshots/{snapshot}"
+    file_id = client.get(f"{base}/tree").json()["tree"][0]["file_id"]
+    first = client.get(f"{base}/files/{file_id}/chunks").json()
+    assert first["parse_status"] == "parsed"
+    assert len(first["chunks"]) == 1
+    assert client.get(f"{base}/files/{file_id}/chunks").json() == first

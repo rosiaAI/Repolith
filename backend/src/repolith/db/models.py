@@ -1,6 +1,6 @@
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -39,3 +39,20 @@ class SourceFile(Base):
     content_hash: Mapped[str | None] = mapped_column(Text)
     text: Mapped[str | None] = mapped_column(Text)
     skip_reason: Mapped[str | None] = mapped_column(Text)
+    parse_status: Mapped[str | None] = mapped_column(Text)
+    parse_warning: Mapped[str | None] = mapped_column(Text)
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+    __table_args__ = (
+        CheckConstraint("start_line >= 1 AND end_line >= start_line", name="ck_chunks_line_range"),
+        Index("ix_chunks_file_id_start_line", "file_id", "start_line"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    file_id: Mapped[UUID] = mapped_column(ForeignKey("source_files.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    symbol: Mapped[str | None] = mapped_column(Text)
+    start_line: Mapped[int]
+    end_line: Mapped[int]

@@ -12,11 +12,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from repolith.db.session import engine
 from repolith.projects.repository_files import (
+    FileAnalysis,
     FileExcerpt,
     LinesOutOfRange,
     RepositoryEntryNotFound,
     RepositoryTree,
     SourceUnavailable,
+    get_file_analysis,
     get_file_excerpt,
     get_repository_tree,
 )
@@ -73,3 +75,9 @@ def read_file_by_id(
 ) -> FileExcerpt:
     with _file_response():
         return get_file_excerpt(database, snapshot_id, file_id, start, end)
+
+
+@router.get("/{snapshot_id}/files/{file_id}/chunks")
+def read_file_chunks(snapshot_id: UUID, file_id: UUID, database: Database) -> FileAnalysis:
+    with _file_response():
+        return get_file_analysis(database, snapshot_id, file_id)
