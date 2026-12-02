@@ -21,4 +21,4 @@ uv run --python 3.12 python fixtures/build_demo_zip.py
 | `price_for` | `bookshop/catalog.py`, 5–6 | Метод, который получает цену книги по ISBN. |
 | `calculate_total` | `bookshop/pricing.py`, 1–4 | Функция, которая проверяет количество и считает стоимость. |
 | `create_order` | `bookshop/orders.py`, 5–11 | Формирование заказа с вызовом функции расчёта. |
-| `refund_payment` | — | Пустая выдача. В примере нет возврата платежей. |
+| `refund_payment` | - | Пустая выдача. В примере нет возврата платежей. |
