@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from repolith.api.health import router as health_router
 from repolith.api.projects import router as projects_router
+from repolith.api.snapshots import router as snapshots_router
 
 
 app = FastAPI(
@@ -14,3 +15,4 @@ app = FastAPI(
 )
 app.include_router(health_router, prefix="/api")
 app.include_router(projects_router, prefix="/api")
+app.include_router(snapshots_router, prefix="/api")
